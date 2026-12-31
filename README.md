@@ -1,5 +1,7 @@
 # filescour
 
+[![CI](https://github.com/jkanie/filescour/actions/workflows/ci.yml/badge.svg)](https://github.com/jkanie/filescour/actions/workflows/ci.yml)
+
 A web app that indexes the folders you choose and searches them by file name, by full path, by the text inside the files (regular expressions or words). Every search takes the same filters, and the results export to CSV or JSON.
 
 An example: search the text for `4417` and get every file, in all the folders you added, whose text holds `4417`, each with its matching lines. For OneDrive or Dropbox folders, it never down-loads a file behind your back. On request, it down-loads online-only files, reads them, then puts each one back online only.
@@ -115,6 +117,8 @@ npm run build
 ```
 
 On every push and pull request, GitHub Actions runs the back-end tests (`pytest` against a PostgreSQL 16 service, with `tesseract-ocr` and `poppler-utils` from apt) with Python 3.11 and 3.13. It also runs the front-end checks (`npm test`, `npm run typecheck`, `npm run build`) with Node.js 22 and 24 (see [.github/workflows/ci.yml](.github/workflows/ci.yml)).
+
+Besides pushes and pull requests, GitHub Actions runs the CI work-flow every Monday at 09:23 UTC. A break that comes from a new release of a tool, a package, the runner image then shows within a week, with no push needed.
 
 ## How search decides
 
