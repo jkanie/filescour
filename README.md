@@ -36,11 +36,11 @@ Anyone with a lot of files on their own drives who needs to find a document by w
 
 ## Built with
 
-- Back-end: Python and FastAPI. Built and tested with Python 3.13.18, FastAPI 0.115.12, psycopg 3.2.9, pypdf 5.6.0. Zip files are read with `zipfile` from Python's standard library. The package needs Python 3.11 or later.
+- Back-end: Python and FastAPI. Built and tested with Python 3.13.18, FastAPI 0.170.8, psycopg 3.2.9, pypdf 7.4.2. Zip files are read with `zipfile` from Python's standard library. The package needs Python 3.11 or later.
 - OCR: the `tesseract` command from Tesseract, and the `pdftoppm` command from Poppler for scanned PDFs, each run as a separate program. Built and tested with Tesseract 5.3.4 and Poppler 24.02.0.
 - Database: PostgreSQL with the `pg_trgm` extension. Built and tested with PostgreSQL 16.15. The schema uses generated columns, which need PostgreSQL 12 or later.
 - Front-end: Next.js 16.4.6 with React 19.2.9 and TypeScript 5.9.3, built and tested with Node.js 22.23.4.
-- Tests: pytest 8.4.0 with Hypothesis 6.135.0 and Pillow 13.0.0 (which draws the test images) for the back-end, and Vitest 4.1.12 for the front-end.
+- Tests: pytest 9.0.3 with Hypothesis 6.135.0 and Pillow 13.0.0 (which draws the test images) for the back-end, and Vitest 4.1.12 for the front-end.
 
 ## Set-up
 
