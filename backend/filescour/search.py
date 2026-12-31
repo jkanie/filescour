@@ -16,7 +16,7 @@ import psycopg
 from psycopg import errors
 
 MODES = ("name", "path", "regex", "words")
-SOURCES = ("file", "pdf", "doc", "none")
+SOURCES = ("file", "pdf", "doc", "ocr", "none")
 CLOUDS = ("local", "online", "unknown")
 MAX_LIMIT = 1000
 # Sort keys and their columns. A leading "-" sorts high to low. Ties fall

@@ -4,6 +4,9 @@ The tests run against a real PostgreSQL. Point FILESCOUR_TEST_DATABASE_URL at
 an empty database that the tests may wipe, for example:
 
     export FILESCOUR_TEST_DATABASE_URL=postgresql://localhost/filescour_test
+
+The OCR tests run the real tesseract and pdftoppm, which must be on PATH
+(on Ubuntu: sudo apt install tesseract-ocr poppler-utils).
 """
 
 from __future__ import annotations
@@ -12,9 +15,16 @@ import os
 
 import pytest
 
-from filescour import db
+from filescour import db, ocr
 
 TEST_URL_ENV = "FILESCOUR_TEST_DATABASE_URL"
+
+
+@pytest.fixture(scope="session", autouse=True)
+def ocr_tools() -> None:
+    gone = ocr.missing(pdf=True)
+    if gone:
+        pytest.fail(f"{' and '.join(gone)} not on PATH, so the OCR tests cannot run")
 
 
 @pytest.fixture(scope="session")

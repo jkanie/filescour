@@ -61,6 +61,8 @@ export interface JobCounts {
   done: number;
   failed: number;
   skipped: number;
+  // Images and scanned PDFs left unread because tesseract or pdftoppm is not on PATH. Their jobs count as skipped.
+  no_ocr: number;
 }
 
 export interface FetchCounts {

@@ -59,7 +59,7 @@ def _filters(
     max_size: int | None = Query(default=None, ge=0),
     modified_after: datetime | None = None,
     modified_before: datetime | None = None,
-    source: Literal["file", "pdf", "doc", "none"] | None = None,
+    source: Literal["file", "pdf", "doc", "ocr", "none"] | None = None,
     cloud: Literal["local", "online", "unknown"] | None = None,
 ) -> Filters:
     return Filters(folder=folder or None, exts=norm_exts(ext),
@@ -211,9 +211,10 @@ def _check_root(conn, root):
 
 @app.get("/jobs")
 def job_summary(root: int | None = Query(default=None), conn=Depends(get_conn)):
-    # With ?root=ID, only the jobs of that folder's files.
+    # With ?root=ID, only the jobs of that folder's files. no_ocr counts the images and scanned PDFs left unread
+    # because tesseract or pdftoppm is not on PATH: their jobs count as skipped.
     _check_root(conn, root)
-    return jobs.summary(conn, root)
+    return jobs.summary(conn, root) | {"no_ocr": jobs.no_ocr(conn, root)}
 
 
 @app.get("/jobs/failed")
@@ -236,7 +237,7 @@ def retry_failed_jobs(root: int | None = Query(default=None), conn=Depends(get_c
 
 @app.post("/jobs/run")
 def run_jobs(limit: int = Query(default=100, ge=1, le=10_000), conn=Depends(get_conn)):
-    return {**jobs.run_counts(conn, limit), **jobs.summary(conn)}
+    return {**jobs.run_counts(conn, limit), **jobs.summary(conn), "no_ocr": jobs.no_ocr(conn)}
 
 
 @app.get("/fetch")

@@ -7,6 +7,7 @@ Python scan of the folder that applies the same rules.
 
 from __future__ import annotations
 
+import functools
 import os
 import random
 import re
@@ -57,14 +58,19 @@ def tree(tmp_path_factory, test_url):
     return os.path.realpath(root)
 
 
+@functools.cache
 def plain_scan(root: str) -> list[dict]:
+    # The tree does not change once built, and the images in it go through
+    # tesseract, so each folder is scanned once.
     out = []
     for path, name, stt in indexer.walk(root):
         ext = indexer.ext_of(name)
         content = None
         if extract.wants_content(ext):
             try:
-                content = extract.extract(__import__("pathlib").Path(path), ext).text
+                got = extract.extract(__import__("pathlib").Path(path), ext)
+                # OCR that finds no text leaves the file with none.
+                content = got.text if got.source else None
             except extract.ExtractError:
                 content = None
         out.append({"path": path, "name": name, "ext": ext, "size": stt.st_size,
@@ -92,7 +98,7 @@ def expected(root, mode, q, ignore_case, f: Filters):
             continue
         if f.source == "none" and r["content"] is not None:
             continue
-        if f.source == "pdf":
+        if f.source in ("pdf", "ocr"):  # the tree has no PDF, and no image tesseract can read
             continue
         lines = []
         if mode in ("name", "path"):
@@ -147,7 +153,7 @@ def cases(draw):
         max_size=maybe(st.integers(0, 120)),
         modified_after=maybe(STAMP),
         modified_before=maybe(STAMP),
-        source=maybe(st.sampled_from(["file", "none", "pdf"])),
+        source=maybe(st.sampled_from(["file", "none", "pdf", "ocr"])),
     )
     return mode, q, ignore_case, filt
 
@@ -181,7 +187,7 @@ def test_the_tree_covers_every_kind_of_file(tree):
     kinds = {("content" if r["content"] is not None else "none", r["ext"])
              for r in plain_scan(tree)}
     assert ("none", "txt") in kinds          # a text file that is not UTF-8
-    assert ("none", "jpg") in kinds          # a type with no text reader
+    assert ("none", "jpg") in kinds          # an image that tesseract cannot read
     assert ("content", "txt") in kinds       # .TXT is read as txt
     assert any(r["name"].endswith(".TXT") for r in plain_scan(tree))
 

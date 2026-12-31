@@ -19,6 +19,8 @@ down-load it. The guards against hostile zips:
 - A name that could point outside the zip (an absolute path, a drive letter,
   a "." or ".." part, an empty part, a backslash) gets no row.
 - A zip inside a zip is listed as an entry, but it is not expanded.
+- Images inside a zip are listed, never read, and a PDF entry with no text
+  layer gets no text: OCR runs on files on the disk only.
 """
 
 from __future__ import annotations
@@ -31,7 +33,7 @@ from typing import Iterator
 
 import psycopg
 
-from .extract import ExtractError, Extracted, extract_bytes, wants_content
+from .extract import ExtractError, Extracted, extract_bytes, wants_entry_content
 from .indexer import ext_of
 
 SEPARATOR = "!/"
@@ -110,7 +112,7 @@ def plan(zf: zipfile.ZipFile) -> tuple[list[zipfile.ZipInfo], int, int]:
         keep.append(info)
         if _encrypted(info):
             encrypted += 1
-        elif wants_content(ext_of(info.filename)):
+        elif wants_entry_content(ext_of(info.filename)):
             to_read += info.file_size
     if to_read > MAX_TOTAL_BYTES:
         raise ArchiveError(
@@ -121,7 +123,7 @@ def plan(zf: zipfile.ZipFile) -> tuple[list[zipfile.ZipInfo], int, int]:
 
 def _text(zf: zipfile.ZipFile, info: zipfile.ZipInfo) -> Extracted | None:
     ext = ext_of(info.filename)
-    if _encrypted(info) or not wants_content(ext):
+    if _encrypted(info) or not wants_entry_content(ext):
         return None
     try:
         with zf.open(info) as fh:

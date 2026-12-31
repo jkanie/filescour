@@ -4,6 +4,7 @@ import {
   FormError,
   emptyForm,
   emptyLimits,
+  extractionNote,
   formatSize,
   largestParams,
   limitParams,
@@ -74,6 +75,15 @@ describe("toParams", () => {
     ]);
   });
 
+  it("sends the OCR source, for text read from images", () => {
+    expect(toParams(form({ source: "ocr" })).toString()).toBe(
+      "q=&mode=name&ignore_case=true&source=ocr",
+    );
+    expect(toParams(form({ source: "ocr", mode: "words", q: "invoice" })).get("source")).toBe(
+      "ocr",
+    );
+  });
+
   it("includes the whole last day, across a year end", () => {
     const p = toParams(form({ modifiedTo: "2025-12-31" }));
     expect(p.get("modified_before")).toBe("2026-01-01T00:00:00.000Z");
@@ -110,6 +120,23 @@ describe("helpers", () => {
     expect(formatSize(1536)).toBe("1.5 KB");
     expect(formatSize(5 * 1024 * 1024)).toBe("5.0 MB");
     expect(formatSize(300 * 1024 * 1024 * 1024)).toBe("300 GB");
+  });
+});
+
+describe("extractionNote", () => {
+  const counts = { queued: 1, running: 0, done: 5, failed: 2, skipped: 3, no_ocr: 0 };
+
+  it("counts the jobs as before when every OCR tool is there", () => {
+    expect(extractionNote(counts)).toBe(
+      "Text extraction: 1 queued, 5 done, 2 failed, 3 skipped (went online only).",
+    );
+  });
+
+  it("names the files left unread for want of tesseract or pdftoppm apart", () => {
+    expect(extractionNote({ ...counts, no_ocr: 2 })).toBe(
+      "Text extraction: 1 queued, 5 done, 2 failed, 1 skipped (went online only), " +
+        "2 images and scanned PDFs not read (tesseract or pdftoppm is not installed).",
+    );
   });
 });
 

@@ -25,7 +25,8 @@ def test_first_scan_records_files_and_queues_text(conn, tmp_path):
     write(tmp_path / ".git" / "config", "skip me")
     write(tmp_path / "a" / ".hidden.txt", "skip me too")
     rid, result = index(conn, tmp_path)
-    assert (result.added, result.queued, result.removed) == (2, 1, 0)
+    # The photo is queued too, for OCR, which finds no text in these 3 bytes.
+    assert (result.added, result.queued, result.removed) == (2, 2, 0)
     got = {r[1]: r for r in rows(conn)}
     assert set(got) == {"notes.md", "photo.JPG"}
     assert got["photo.JPG"][2] == "jpg"

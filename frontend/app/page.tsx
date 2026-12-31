@@ -15,6 +15,7 @@ import {
   type Cloud,
   emptyForm,
   emptyLimits,
+  extractionNote,
   limitParams,
   type LimitsForm,
   formatSize,
@@ -39,6 +40,7 @@ const SOURCES: { value: Source; label: string }[] = [
   { value: "file", label: "Text files" },
   { value: "pdf", label: "PDF text" },
   { value: "doc", label: "Word and OpenDocument text" },
+  { value: "ocr", label: "Text read from images (OCR)" },
   { value: "none", label: "No text indexed" },
 ];
 
@@ -180,7 +182,7 @@ function Folders({
                 onClick={() =>
                   void act(async () => {
                     const s = await api.scan(r.id);
-                    return `Scanned: ${s.added} added, ${s.changed} changed, ${s.removed} removed, ${s.queued} queued to read (text files and zip files), ${s.held} not read (online only or cloud state not known).`;
+                    return `Scanned: ${s.added} added, ${s.changed} changed, ${s.removed} removed, ${s.queued} queued to read (text files, images, zip files), ${s.held} not read (online only or cloud state not known).`;
                   })
                 }
               >
@@ -204,10 +206,7 @@ function Folders({
       )}
       {jobs && (
         <div className="row">
-          <span className="muted">
-            Text extraction: {jobs.queued} queued, {jobs.done} done, {jobs.failed} failed,{" "}
-            {jobs.skipped} skipped (went online only).
-          </span>
+          <span className="muted">{extractionNote(jobs)}</span>
           <button
             className="quiet"
             disabled={busy || jobs.queued === 0}

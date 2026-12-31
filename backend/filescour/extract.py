@@ -3,6 +3,7 @@
 Plain-text files are read as UTF-8. PDFs give the text of their text layer.
 Word (.docx) and OpenDocument (.odt) files are zip archives of XML: their
 paragraphs are read from that XML, 1 line per paragraph.
+Images, and PDFs with no text layer, are read with Tesseract OCR (see ocr.py).
 Anything else keeps its name, path, size and date in the index, but no content.
 A zip file has no text of its own: its entries become rows (see archive.py).
 """
@@ -16,6 +17,8 @@ from pathlib import Path
 from xml.etree import ElementTree
 
 from pypdf import PdfReader
+
+from . import ocr
 
 # Text is kept up to this many characters per file. The rest is cut off, and
 # the file is marked as truncated, so that 1 huge log cannot fill the database.
@@ -34,6 +37,9 @@ PDF_EXTS = frozenset({"pdf"})
 
 DOC_EXTS = frozenset({"docx", "odt"})
 
+# Read with OCR. A multi-page TIFF gives the text of every page.
+IMAGE_EXTS = frozenset({"png", "jpg", "jpeg", "tif", "tiff", "bmp", "gif", "webp"})
+
 # The XML parts of 1 document are read up to this size, uncompressed, such
 # that a small zip that inflates to gigabytes is refused, not read.
 MAX_DOC_XML_BYTES = 64 * 1024 * 1024
@@ -50,15 +56,34 @@ class ExtractError(Exception):
     """The file was read, but it holds no text that can be indexed."""
 
 
+class NoTextLayer(ExtractError):
+    """A PDF that pypdf can read, with no text on any page."""
+
+    def __init__(self, pages: int):
+        super().__init__("PDF has no text layer")
+        self.pages = pages
+
+
+class OcrUnavailable(ExtractError):
+    """The file needs OCR, and a tool it needs is not on PATH."""
+
+
 @dataclass(frozen=True)
 class Extracted:
     text: str
-    source: str  # "file", "pdf" or "doc"
+    # "file", "pdf", "doc" or "ocr". None: read with OCR, and no text found,
+    # such as in most photos. The file then keeps no text in the index.
+    source: str | None
     truncated: bool
 
 
 def wants_content(ext: str) -> bool:
-    return ext in TEXT_EXTS or ext in PDF_EXTS or ext in DOC_EXTS
+    return ext in TEXT_EXTS or ext in PDF_EXTS or ext in DOC_EXTS or ext in IMAGE_EXTS
+
+
+def wants_entry_content(ext: str) -> bool:
+    """Whether a zip entry's text is read. Images inside a zip are not."""
+    return wants_content(ext) and ext not in IMAGE_EXTS
 
 
 def wants_reading(ext: str) -> bool:
@@ -95,7 +120,7 @@ def _read_pdf(source: Path | io.BytesIO) -> str:
         raise ExtractError(f"unreadable PDF: {exc}") from exc
     text = "\n".join(pages)
     if not text.strip():
-        raise ExtractError("PDF has no text layer")
+        raise NoTextLayer(len(pages))
     return text
 
 
@@ -198,13 +223,44 @@ def _read_doc(source: Path | io.BytesIO, ext: str) -> str:
     return text
 
 
+def _ocr(text: str, cut: bool = False) -> Extracted:
+    if not text.strip():
+        return Extracted("", None, False)
+    text, clipped = _clip(text)
+    return Extracted(text, "ocr", cut or clipped)
+
+
+def _read_scan(path: Path, pages: int) -> Extracted:
+    """A PDF with no text layer, read with OCR."""
+    try:
+        return _ocr(*ocr.read_pdf(path, pages))
+    except ocr.ToolMissing as exc:
+        raise OcrUnavailable(f"PDF has no text layer, and {exc}") from exc
+    except ocr.OcrError as exc:
+        raise ExtractError(f"PDF has no text layer, and OCR failed: {exc}") from exc
+
+
+def _read_image(path: Path) -> Extracted:
+    try:
+        return _ocr(ocr.read_image(path))
+    except ocr.ToolMissing as exc:
+        raise OcrUnavailable(str(exc)) from exc
+    except ocr.OcrError as exc:
+        raise ExtractError(f"OCR failed: {exc}") from exc
+
+
 def extract(path: Path, ext: str) -> Extracted:
     if ext in DOC_EXTS:
         text, cut = _clip(_read_doc(path, ext))
         return Extracted(text, "doc", cut)
     if ext in PDF_EXTS:
-        text, cut = _clip(_read_pdf(path))
+        try:
+            text, cut = _clip(_read_pdf(path))
+        except NoTextLayer as exc:
+            return _read_scan(path, exc.pages)
         return Extracted(text, "pdf", cut)
+    if ext in IMAGE_EXTS:
+        return _read_image(path)
     if ext in TEXT_EXTS:
         text, cut = _clip(_decode_text(path.read_bytes()))
         return Extracted(text, "file", cut)
@@ -212,7 +268,8 @@ def extract(path: Path, ext: str) -> Extracted:
 
 
 def extract_bytes(data: bytes, ext: str) -> Extracted:
-    """The same as extract(), for data already in memory (a zip entry)."""
+    """The same as extract(), for data already in memory (a zip entry), with no
+    OCR: a PDF with no text layer is refused, and an image has no reader."""
     if ext in DOC_EXTS:
         text, cut = _clip(_read_doc(io.BytesIO(data), ext))
         return Extracted(text, "doc", cut)

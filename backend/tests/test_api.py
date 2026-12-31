@@ -24,9 +24,11 @@ def test_end_to_end(conn, tmp_path):
         # The same folder again (here with a trailing slash) keeps its id: 200, not created.
         again = c.post("/roots", json={"path": str(tmp_path) + "/"})
         assert (again.status_code, again.json()) == (200, {"id": rid, "created": False})
-        assert c.post(f"/roots/{rid}/scan").json()["queued"] == 1
+        # plan.md, and scan.jpg for OCR, which cannot read these 3 bytes.
+        assert c.post(f"/roots/{rid}/scan").json()["queued"] == 2
         ran = c.post("/jobs/run").json()
-        assert (ran["processed"], ran["requeued"], ran["gave_up"], ran["done"]) == (1, 0, 0, 1)
+        assert (ran["processed"], ran["requeued"], ran["gave_up"], ran["done"]) == (2, 0, 0, 1)
+        assert (ran["failed"], ran["no_ocr"]) == (1, 0)
         assert c.get("/roots").json() == [{"id": rid, "path": str(tmp_path),
                                            "extract_unknown": False, "files": 2,
                                            "online": 0, "unknown": 0,

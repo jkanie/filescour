@@ -1,8 +1,10 @@
 // Turns the search form into the query string that the API reads.
 // Kept free of React, such that it can be tested on its own.
 
+import type { JobCounts } from "./api";
+
 export type Mode = "name" | "path" | "regex" | "words";
-export type Source = "" | "file" | "pdf" | "doc" | "none";
+export type Source = "" | "file" | "pdf" | "doc" | "ocr" | "none";
 export type Cloud = "" | "local" | "online" | "unknown";
 // The API's sort keys. A leading "-" sorts high to low.
 export type Sort =
@@ -173,6 +175,19 @@ export function limitParams(form: LimitsForm): URLSearchParams {
     p.set(name, String(Number(t)));
   }
   return p;
+}
+
+// The line under the folders that counts the text extraction jobs. Jobs skipped because
+// tesseract or pdftoppm is not installed are named apart from the files that went online only.
+export function extractionNote(j: JobCounts): string {
+  const noOcr =
+    j.no_ocr > 0
+      ? `, ${j.no_ocr} images and scanned PDFs not read (tesseract or pdftoppm is not installed)`
+      : "";
+  return (
+    `Text extraction: ${j.queued} queued, ${j.done} done, ${j.failed} failed, ` +
+    `${j.skipped - j.no_ocr} skipped (went online only)${noOcr}.`
+  );
 }
 
 // The API's default limit, so 1 page of results on the screen.

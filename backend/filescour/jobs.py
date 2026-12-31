@@ -9,6 +9,10 @@ Just before a worker opens a file, it reads the file's cloud state again
 not read, so the worker never makes a cloud service down-load it. A zip
 file gets the same check before its entries are listed (see archive.py).
 
+An image, or a PDF with no text layer, needs the OCR tools (see ocr.py). When
+1 is not on PATH, the job is skipped with the reason, and the file keeps its
+name, path, size and date in the index. no_ocr() counts those files.
+
 A worker that dies mid-job leaves its job in 'running'. Each run of the queue
 first puts every job that has been running for longer than STUCK_AFTER back in
 the queue, with the reason kept in its error column. A job that has already
@@ -22,8 +26,8 @@ from pathlib import Path
 
 import psycopg
 
-from . import archive, cloud
-from .extract import ZIP_EXTS, ExtractError, extract
+from . import archive, cloud, ocr
+from .extract import ZIP_EXTS, ExtractError, OcrUnavailable, extract
 
 CLAIM_SQL = """
 WITH next AS (
@@ -116,6 +120,14 @@ def process(conn: psycopg.Connection, job_id: int, file_id: int) -> str:
         return _expand(conn, job_id, file_id, path, mtime, state, attrs)
     try:
         got = extract(Path(path), ext)
+    except OcrUnavailable as exc:
+        with conn.transaction():
+            conn.execute(
+                "UPDATE files SET cloud = %s, attrs = %s, indexed_at = now() WHERE id = %s",
+                (state, attrs, file_id),
+            )
+            _finish(conn, job_id, "skipped", ocr.SKIPPED + str(exc))
+        return "skipped"
     except (ExtractError, OSError) as exc:
         with conn.transaction():
             conn.execute(
@@ -127,7 +139,8 @@ def process(conn: psycopg.Connection, job_id: int, file_id: int) -> str:
         conn.execute(
             "UPDATE files SET content = %s, content_source = %s, truncated = %s, "
             "cloud = %s, attrs = %s, indexed_at = now() WHERE id = %s",
-            (got.text, got.source, got.truncated, state, attrs, file_id),
+            (got.text if got.source else None, got.source, got.truncated, state, attrs,
+             file_id),
         )
         _finish(conn, job_id, "done", None)
     return "done"
@@ -209,6 +222,12 @@ def retry_failed(conn: psycopg.Connection, root_id: int | None = None) -> int:
             (root_id, root_id),
         ).fetchall()
     return len(rows)
+
+
+def no_ocr(conn: psycopg.Connection, root_id: int | None = None) -> int:
+    """How many files are left unread because tesseract or pdftoppm is missing.
+    With root_id, only that folder's files."""
+    return len(ocr.waiting(conn, root_id))
 
 
 def summary(conn: psycopg.Connection, root_id: int | None = None) -> dict[str, int]:

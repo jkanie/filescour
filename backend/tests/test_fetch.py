@@ -59,13 +59,13 @@ class FakeOps:
 
 @pytest.fixture
 def online_tree(conn, tmp_path, monkeypatch):
-    """3 text files and 1 photo. a.txt and b.txt are online only."""
+    """3 text files and 1 video. a.txt, b.txt and the video are online only."""
     attrs: dict[str, int] = {}
     monkeypatch.setattr(cloud, "attributes_of", lambda st, path: attrs.get(path, LOCAL))
     a = write(tmp_path / "a.txt", "alpha invoice 4417\n")
     b = write(tmp_path / "b.txt", "bravo\n")
     c = write(tmp_path / "c.txt", "charlie\n")
-    p = write(tmp_path / "p.jpg", b"\xff\xd8\x00")
+    p = write(tmp_path / "p.mp4", b"\x00\x00\x00\x18ftypmp42")
     for f in (a, b, p):
         attrs[str(f)] = ONLINE
     rid = indexer.add_root(conn, str(tmp_path))

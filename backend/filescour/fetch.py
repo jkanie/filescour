@@ -230,7 +230,7 @@ def _store_text(conn, file_id: int | None, path: str, state: str, attrs) -> str 
     conn.execute(
         "UPDATE files SET content = %s, content_source = %s, truncated = %s, "
         "cloud = %s, attrs = %s, indexed_at = now() WHERE id = %s",
-        (got.text, got.source, got.truncated, state, attrs, file_id),
+        (got.text if got.source else None, got.source, got.truncated, state, attrs, file_id),
     )
     return None
 

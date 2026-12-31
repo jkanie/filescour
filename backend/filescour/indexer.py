@@ -12,6 +12,10 @@ file whose data is on this disk (see cloud.py).
 A zip file is queued the same way, and a worker lists its entries as rows of
 their own (see archive.py). The scan never walks into a zip: it keeps the
 entry rows of an unchanged zip, and it deletes those of a changed one.
+
+An image or a scanned PDF that a worker left unread because tesseract or
+pdftoppm was not on PATH is queued again by the 1st scan that finds the tools
+(see ocr.py). Until then, a scan queues nothing new for it.
 """
 
 from __future__ import annotations
@@ -24,8 +28,8 @@ from pathlib import Path
 
 import psycopg
 
-from . import cloud
-from .extract import wants_reading
+from . import cloud, ocr
+from .extract import PDF_EXTS, wants_reading
 
 EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
@@ -96,8 +100,11 @@ def add_root(conn: psycopg.Connection, path: str, extract_unknown: bool = False)
 
 
 def _queue(conn: psycopg.Connection, file_id: int) -> None:
+    # A job skipped for want of an OCR tool goes too, as the new job takes its
+    # place. The skipped count then names only files still unread.
     conn.execute(
-        "DELETE FROM jobs WHERE file_id = %s AND state = 'queued'", (file_id,)
+        "DELETE FROM jobs WHERE file_id = %s AND (state = 'queued' "
+        "OR (state = 'skipped' AND error LIKE %s))", (file_id, ocr.SKIPPED + "%")
     )
     conn.execute(
         "INSERT INTO jobs (kind, file_id) VALUES ('extract', %s)", (file_id,)
@@ -119,6 +126,9 @@ def scan_root(conn: psycopg.Connection, root_id: int) -> ScanResult:
         raise KeyError(f"no root with id {root_id}")
     root, extract_unknown = row
     drives = cloud.windows_drives()
+    # Files left unread for want of an OCR tool, and whether the tools are there now.
+    ocr_ready = {pdf: not ocr.missing(pdf) for pdf in (False, True)}
+    no_ocr = ocr.waiting(conn, root_id) if ocr_ready[False] else set()
 
     added = changed = unchanged = removed = queued = held = 0
     with conn.transaction():
@@ -151,7 +161,9 @@ def scan_root(conn: psycopg.Connection, root_id: int) -> ScanResult:
                     conn.execute(
                         "UPDATE files SET cloud = %s WHERE parent_id = %s", (state, fid)
                     )
-                if content and old[5] is None:  # its text was never read
+                # Its text was never read, or it waits for an OCR tool that is there now.
+                if content and (old[5] is None or (
+                        fid in no_ocr and ocr_ready[ext in PDF_EXTS])):
                     if readable:
                         if not _has_open_job(conn, fid):
                             _queue(conn, fid)

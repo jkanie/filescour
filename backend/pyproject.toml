@@ -20,6 +20,7 @@ test = [
     "pytest==8.4.0",
     "hypothesis==6.135.0",
     "httpx==0.28.1",
+    "pillow==13.0.0",
 ]
 
 [tool.setuptools]

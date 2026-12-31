@@ -142,3 +142,37 @@ def odt_bytes(body_xml: str, content_xml: str | None = None) -> bytes:
         f'<?xml version="1.0" encoding="UTF-8"?><office:document-content {_ODF_NS}>'
         f"<office:body><office:text>{body_xml}</office:text></office:body></office:document-content>")
     return zip_bytes([("mimetype", "application/vnd.oasis.opendocument.text"), ("content.xml", content)])
+
+
+def page_image(lines: list[str], size: tuple[int, int] = (1400, 120)):
+    """A white Pillow image with each line in black, 48-pixel letters, as a scan would show it."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    font = ImageFont.load_default(size=48)
+    img = Image.new("L", (size[0], max(size[1], 40 + 90 * len(lines))), 255)
+    draw = ImageDraw.Draw(img)
+    for i, line in enumerate(lines):
+        draw.text((40, 30 + 90 * i), line, fill=0, font=font)
+    return img
+
+
+def image_bytes(lines: list[str], fmt: str) -> bytes:
+    """An image file in Pillow's format fmt (PNG, JPEG, TIFF, BMP, GIF, WEBP) showing lines."""
+    buf = io.BytesIO()
+    page_image(lines).save(buf, format=fmt)
+    return buf.getvalue()
+
+
+def multipage_tiff(pages: list[list[str]]) -> bytes:
+    imgs = [page_image(lines) for lines in pages]
+    buf = io.BytesIO()
+    imgs[0].save(buf, format="TIFF", save_all=True, append_images=imgs[1:])
+    return buf.getvalue()
+
+
+def scanned_pdf(pages: list[list[str]]) -> bytes:
+    """A PDF with 1 image per page and no text layer, as a scanner makes it."""
+    imgs = [page_image(lines) for lines in pages]
+    buf = io.BytesIO()
+    imgs[0].save(buf, format="PDF", save_all=True, append_images=imgs[1:], resolution=150)
+    return buf.getvalue()

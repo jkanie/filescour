@@ -20,7 +20,8 @@ CREATE TABLE IF NOT EXISTS files (
     size           bigint NOT NULL CHECK (size >= 0),
     mtime          timestamptz NOT NULL,
     content        text,
-    content_source text CHECK (content_source IN ('file', 'pdf', 'doc')),
+    -- Where the text came from. 'ocr': read from an image or a scanned PDF.
+    content_source text CHECK (content_source IN ('file', 'pdf', 'doc', 'ocr')),
     truncated      boolean NOT NULL DEFAULT false,
     -- Where the data is: on this disk, online only, or not known (see cloud.py).
     cloud          text NOT NULL DEFAULT 'local'
@@ -41,16 +42,17 @@ CREATE TABLE IF NOT EXISTS files (
 ALTER TABLE files ADD COLUMN IF NOT EXISTS
     parent_id bigint REFERENCES files (id) ON DELETE CASCADE;
 
--- 'doc' (Word and OpenDocument text) came after the 1st release. A database
--- made before it gets the wider check once.
+-- 'doc' (Word and OpenDocument text) came after the 1st release, and 'ocr'
+-- (text read from images) after it. A database made before either gets the
+-- wider check once.
 DO $$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_constraint
                    WHERE conname = 'files_content_source_check'
-                     AND pg_get_constraintdef(oid) LIKE '%''doc''%') THEN
+                     AND pg_get_constraintdef(oid) LIKE '%''ocr''%') THEN
         ALTER TABLE files DROP CONSTRAINT IF EXISTS files_content_source_check;
         ALTER TABLE files ADD CONSTRAINT files_content_source_check
-            CHECK (content_source IN ('file', 'pdf', 'doc'));
+            CHECK (content_source IN ('file', 'pdf', 'doc', 'ocr'));
     END IF;
 END $$;
 

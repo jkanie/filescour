@@ -11,14 +11,15 @@ An example: search the text for `4417` and get every file, in all the folders yo
 - Never opens a file whose data is online only, such as a OneDrive or Dropbox file that is not on this device. Opening one would make the cloud service down-load it. See [Online-only files](#online-only-files).
 - Reads online-only files on request: it down-loads each one, reads its text, then sets it back to online only, or keeps it on this device if you ask. A journal row records each file's earlier state before anything changes it, so after a crash or a restart, the next run still puts every file back. See [Reading online-only files](#reading-online-only-files). Windows only.
 - Reads the text of plain-text files (UTF-8, with or without a byte order mark, or UTF-16 with one), the text layer of PDFs, the paragraphs of Word (`.docx`) and OpenDocument (`.odt`) files. Other files stay searchable by name, path, size, date.
+- Reads the text inside images (`.png`, `.jpg`, `.jpeg`, `.tif`, `.tiff`, `.bmp`, `.gif`, `.webp`) and scanned PDFs with Tesseract OCR (optical character recognition). See [Text in images](#text-in-images).
 - Indexes the entries of `.zip` files as rows of their own, with paths such as `backup.zip!/notes/may.txt`, and reads their text the same way. See [Zip files](#zip-files).
-- Re-scans quickly. A file whose size and modified time have not changed keeps its row and its text, and no job is queued for it.
+- Re-scans quickly. A file whose size and modified time have not changed keeps its row and its text, and no job is queued for it. The 1 exception is an image or a scanned PDF left unread because an OCR tool was missing: the 1st scan that finds the tool queues it.
 - Searches in 4 modes:
   - File name: a plain substring, where `%` and `_` are ordinary characters.
   - Full path: the same, over the whole path.
   - Text, by regular expression: PostgreSQL's own engine, line by line, like `grep`. Each hit lists up to 5 matching lines from the top of the file, with their line numbers.
   - Text, by words: PostgreSQL full-text search, with a short snippet per hit.
-- Filters by folder (sub-folders included), file type, size range, modified date range, where the text came from (a text file, a PDF, a Word or OpenDocument file, no text at all), where the data is (on this disk, online only, not known). Every filter is 1 condition in the query, which lets them combine freely.
+- Filters by folder (sub-folders included), file type, size range, modified date range, where the text came from (a text file, a PDF, a Word or OpenDocument file, OCR of an image or a scanned PDF, no text at all), where the data is (on this disk, online only, not known). Every filter is 1 condition in the query, which lets them combine freely.
 - Exports the results to CSV or JSON. Both files record the query and filters that produced them.
 - Runs the job queue on PostgreSQL. Workers claim jobs with `FOR UPDATE SKIP LOCKED`. Several can therefore run at once, and no 2 ever take the same job.
 - Puts a job back in the queue when its worker died: each run of the queue (`work`, `POST /jobs/run`) 1st re-queues every job that has been `running` for more than 30 minutes, with the reason in its error column. A job claimed 3 times fails for good, with "gave up after 3 attempts" as its reason. `work` prints both counts when either is above 0, and `POST /jobs/run` answers with `requeued` and `gave_up` beside `processed`.
@@ -30,13 +31,22 @@ Anyone with a lot of files on their own drives who needs to find a document by w
 ## Built with
 
 - Back-end: Python and FastAPI. Built and tested with Python 3.13.18, FastAPI 0.115.12, psycopg 3.2.9, pypdf 5.6.0. Zip files are read with `zipfile` from Python's standard library. The package needs Python 3.11 or later.
+- OCR: the `tesseract` command from Tesseract, and the `pdftoppm` command from Poppler for scanned PDFs, each run as a separate program. Built and tested with Tesseract 5.3.4 and Poppler 24.02.0.
 - Database: PostgreSQL with the `pg_trgm` extension. Built and tested with PostgreSQL 16.15. The schema uses generated columns, which need PostgreSQL 12 or later.
 - Front-end: Next.js 16.4.6 with React 19.2.9 and TypeScript 5.9.3, built and tested with Node.js 22.23.4.
-- Tests: pytest 8.4.0 with Hypothesis 6.135.0 for the back-end, and Vitest 3.2.4 for the front-end.
+- Tests: pytest 8.4.0 with Hypothesis 6.135.0 and Pillow 13.0.0 (which draws the test images) for the back-end, and Vitest 3.2.4 for the front-end.
 
 ## Set-up
 
-You need a PostgreSQL server that you can create databases on, Python 3.11 or later, Node.js 22.
+You need a PostgreSQL server that you can create databases on, Python 3.11 or later, Node.js 22, Tesseract with Poppler's `pdftoppm` for the text in images.
+
+On WSL or Ubuntu, install Tesseract and Poppler:
+
+```sh
+sudo apt install tesseract-ocr poppler-utils
+```
+
+Without them, filescour still runs, and images and scanned PDFs are found by name, path, size, date only (see [When a tool is missing](#when-a-tool-is-missing)).
 
 Create the database:
 
@@ -83,7 +93,7 @@ python -m filescour fetch-run --max-file-mb 50 --free-floor-mb 4096
 
 ## Tests
 
-The back-end tests run against a real PostgreSQL, in a database that they wipe:
+The back-end tests run against a real PostgreSQL, in a database that they wipe. They also need `tesseract` and `pdftoppm` on PATH (see [Set-up](#set-up)), and they stop with that reason when either is missing:
 
 ```sh
 createdb filescour_test
@@ -93,9 +103,9 @@ export FILESCOUR_TEST_DATABASE_URL=postgresql://localhost/filescour_test
 pytest
 ```
 
-The main test checks every search against a plain scan of the same files. It builds a seeded random tree of 70 files, then Hypothesis draws up to 300 cases (a mode, a query, any mix of filters), and each search must return exactly the files and lines that a slow, obvious Python scan returns. Other tests cover the exact bounds of every filter, the export bytes, re-scans after changes, 4 workers draining 300 jobs at once. The online-only tests stand in for the Windows attributes, since Linux has none: they set each file's attributes, then check that no online-only file is ever opened, that a file is read once it comes down to the disk, that a worker checks again just before it opens a file. The down-load tests stand in for Windows and the sync app in the same way, and they check that the earlier state is saved before the first change, that a crash half-way is undone by the next run, that a file not yet back online keeps its journal row open, the size cap, the free-space floor. The zip tests build small zips on the fly. They check the entry paths and text, every search mode, both exports, re-scans of a changed zip and of a deleted one, that an online-only zip is never opened, each guard in [Zip files](#zip-files).
+The main test checks every search against a plain scan of the same files. It builds a seeded random tree of 70 files, then Hypothesis draws up to 300 cases (a mode, a query, any mix of filters), and each search must return exactly the files and lines that a slow, obvious Python scan returns. Other tests cover the exact bounds of every filter, the export bytes, re-scans after changes, 4 workers draining 300 jobs at once. The online-only tests stand in for the Windows attributes, since Linux has none: they set each file's attributes, then check that no online-only file is ever opened, that a file is read once it comes down to the disk, that a worker checks again just before it opens a file. The down-load tests stand in for Windows and the sync app in the same way, and they check that the earlier state is saved before the first change, that a crash half-way is undone by the next run, that a file not yet back online keeps its journal row open, the size cap, the free-space floor. The zip tests build small zips on the fly. They check the entry paths and text, every search mode, both exports, re-scans of a changed zip and of a deleted one, that an online-only zip is never opened, each guard in [Zip files](#zip-files). The OCR tests draw images in all 8 types, a 2-page TIFF, scanned PDFs with Pillow, then run the real `tesseract` and `pdftoppm` on them. They check the text in regular expression and word searches, the `ocr` source filter, a PDF with a text layer read without OCR, the time limits, the language setting. They also take each tool off PATH in turn, then check that nothing fails, that a re-scan queues nothing, that the 1st scan with the tool back reads the files.
 
-The front-end tests cover the form-to-query rules and how a zip entry is told apart from a file on the disk:
+The front-end tests cover the form-to-query rules, the text extraction line, how a zip entry is told apart from a file on the disk:
 
 ```sh
 cd frontend
@@ -104,7 +114,7 @@ npm run typecheck
 npm run build
 ```
 
-On every push and pull request, GitHub Actions runs the back-end tests (`pytest` against a PostgreSQL 16 service) with Python 3.11 and 3.13. It also runs the front-end checks (`npm test`, `npm run typecheck`, `npm run build`) with Node.js 22 and 24 (see [.github/workflows/ci.yml](.github/workflows/ci.yml)).
+On every push and pull request, GitHub Actions runs the back-end tests (`pytest` against a PostgreSQL 16 service, with `tesseract-ocr` and `poppler-utils` from apt) with Python 3.11 and 3.13. It also runs the front-end checks (`npm test`, `npm run typecheck`, `npm run build`) with Node.js 22 and 24 (see [.github/workflows/ci.yml](.github/workflows/ci.yml)).
 
 ## How search decides
 
@@ -129,9 +139,33 @@ In each of these cases a document on the disk has its job marked failed, with th
 
 A database made before this release gets the wider `content_source` check the next time the schema set-up runs.
 
+## Text in images
+
+A worker reads the text inside an image with the `tesseract` command of [Tesseract](https://github.com/tesseract-ocr/tesseract). It runs as a separate program with a time limit, and it needs no Python package. The source filter calls this text `ocr`.
+
+- Images: `.png`, `.jpg`, `.jpeg`, `.tif`, `.tiff`, `.bmp`, `.gif`, `.webp`. Every page of a multi-page TIFF is read. An animated GIF gives the text of its 1st frame.
+- Scanned PDFs: a PDF with no text on any page. The `pdftoppm` command of [Poppler](https://poppler.freedesktop.org/) draws each page at 300 dots per inch, then `tesseract` reads it. A PDF with a text layer is read from that layer, with no OCR, as before.
+- Each line that Tesseract reads is 1 line of the text. A regular expression search therefore shows the matching lines, as for a text file.
+- An image in which Tesseract finds no text, such as most photos, counts as read. Its job is done, and it is found by name, path, size, date, like any file with no text.
+- Language: `FILESCOUR_OCR_LANG` takes Tesseract's language codes, such as `deu` or `eng+fra`. The default is `eng`. Each language needs its data package, such as `sudo apt install tesseract-ocr-deu`, and `tesseract --list-langs` lists the installed ones. A code with no data makes each job fail with Tesseract's reason.
+- Time limits: 120 seconds for 1 image or 1 page, 600 seconds for all the pages of 1 PDF. A PDF that takes longer keeps the text of the pages read in time, and it is marked as cut. Each `tesseract` uses 1 processor core (`OMP_THREAD_LIMIT=1`, unless the environment sets another value). Several workers can then run side by side.
+- A database made before this release gets the wider `content_source` check the next time the schema set-up runs.
+
+Speed, measured on 1 run of `python -m filescour work` here: 6 image files (5 PNG, 1 JPEG) and a 10-page scanned PDF, all A4 pages of printed text at 300 dots per inch, 631 words a page. The 16 pages took 44 seconds with 1 worker, on 2 cores of an Intel Xeon at 2.1 GHz that ran other work at the same time. That is about 2 seconds per image and 3 seconds per PDF page, of which drawing the page takes about 0.5 seconds. Tesseract found all 165 copies of `4417` in them, 67 in the images and 98 in the PDF. At that rate, 1,000 scanned pages take about 50 minutes.
+
+### When a tool is missing
+
+| Case | What happens |
+| --- | --- |
+| `tesseract` is not on PATH | Images and scanned PDFs keep their names, paths, sizes, dates in the index, with no text. Their jobs are skipped, not failed, with the reason, such as "not read, no OCR: tesseract is not on PATH". A re-scan queues nothing new for them. |
+| `pdftoppm` is not on PATH | Images are read. Scanned PDFs are skipped in the same way. |
+| The tool is installed later | The 1st scan that finds it queues those files again, and the worker reads them. |
+
+`GET /jobs` and `POST /jobs/run` count these files in `no_ocr`. `work` prints the count, and the screen shows it on its text extraction line.
+
 ## Zip files
 
-A `.zip` file goes on the job queue like a text file. A worker opens it and adds a row for each entry, with the entry's name, type, uncompressed size, date. Text files, PDFs, Word files, OpenDocument files inside the zip get their text, read the same way as files on the disk.
+A `.zip` file goes on the job queue like a text file. A worker opens it and adds a row for each entry, with the entry's name, type, uncompressed size, date. Text files, PDFs, Word files, OpenDocument files inside the zip get their text, read the same way as files on the disk. OCR is the exception: images inside a zip are listed, not read, and a PDF inside a zip is read from its text layer only.
 
 - An entry's path is the zip's path, then `!/`, then its path inside the zip: `/home/user/old/backup.zip!/notes/may.txt`.
 - Search by name, by path, by text finds entries the same way as files, and every filter applies to them. A folder filter on the zip's folder includes its entries.
@@ -205,7 +239,7 @@ How a run works:
 | POST | `/roots` | Adds a folder. Body: `{"path": "/home/jon/Documents", "extract_unknown": false}`. Answers 201 with `{"id": 1, "created": true}`. A folder already in the index keeps its id, takes the new `extract_unknown`, answers 200 with `"created": false`. |
 | DELETE | `/roots/{id}` | Removes a folder and its rows from the index. The files on disk are not touched. An id with no folder gives 404. |
 | POST | `/roots/{id}/scan` | Scans a folder and queues text extraction. |
-| GET | `/jobs` | Counts jobs by state: queued, running, done, failed, skipped. `?root=ID` counts only the jobs of that folder's files. An id with no folder gives 404. |
+| GET | `/jobs` | Counts jobs by state: queued, running, done, failed, skipped. `no_ocr` counts the images and scanned PDFs left unread because `tesseract` or `pdftoppm` is not on PATH (their jobs count as skipped). `?root=ID` counts only the jobs of that folder's files. An id with no folder gives 404. |
 | GET | `/jobs/failed?limit=N` | Lists up to N failed jobs (100 by default, at most 1000), the most recent 1st, each with its file's path, the reason, the attempts. `?root=ID` lists only the failed jobs of that folder's files. An id with no folder gives 404. |
 | POST | `/jobs/failed/retry` | Puts every failed job back in the queue, with its attempts at 0 and its reason cleared, such as after the files are fixed. Returns the count as `requeued`. `?root=ID` queues again only the failed jobs of that folder's files, such as after fixing 1 folder. An id with no folder gives 404. |
 | POST | `/jobs/run?limit=N` | Runs up to N queued jobs. |
@@ -233,7 +267,9 @@ path,name,ext,size,modified,source,cloud,line,text
 - Inside WSL, every file on a Windows drive is `unknown`, and its text is not read unless its folder allows it. Reading the Windows attributes from WSL is item 9 in [ROADMAP.md](ROADMAP.md).
 - Reading online-only files runs only on Windows, and it uses the OneDrive commands above. It has not been run on Windows yet (the tests use a stand-in), and it is not known whether Dropbox acts on the same commands.
 - A down-load run happens inside 1 request to the API, which is slow for many files. A background worker is item 1 in [ROADMAP.md](ROADMAP.md).
-- Scanned PDFs and images have no text layer, and only their names, paths, sizes, dates are searchable.
+- OCR is only as good as the image. Tesseract's own guide, [Improving the quality of the output](https://tesseract-ocr.github.io/tessdoc/ImproveQuality.html), says that it works best at 300 dots per inch or more, and that a page too skewed reads much worse. filescour reads each image as it is, with no straightening or resizing.
+- A PDF with text on some pages only is read from its text layer, and its scanned pages are not read with OCR.
+- Images and scanned PDFs inside a zip are not read with OCR.
 - The older binary Word format (`.doc`) and the other OpenDocument types (`.ods`, `.odp`) have no text reader yet.
 - Only `.zip` archives are expanded. A zip inside a zip is listed as an entry, but its own entries are not indexed.
 - A zip stores each entry's date and time with no time zone, and filescour reads it as UTC. An entry's date can therefore be off by the time zone offset of the computer that made the zip.

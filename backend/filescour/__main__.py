@@ -69,6 +69,9 @@ def main(argv: list[str]) -> int:
                       f"{r['gave_up']} given up after {jobs.MAX_ATTEMPTS} attempts")
             print(f"{r['processed']} jobs run, {s['done']} done, {s['failed']} failed, "
                   f"{s['skipped']} skipped in total")
+            if n := jobs.no_ocr(conn):
+                print(f"{n} images and scanned PDFs not read: tesseract or pdftoppm "
+                      f"is not on PATH")
         elif cmd == "fetch" and [a for a in rest if a != "--keep"]:
             mode = "keep" if "--keep" in rest else "temporary"
             r = fetch.request(conn, [a for a in rest if a != "--keep"], mode)

@@ -40,10 +40,13 @@ def test_pdf_text_layer(tmp_path):
     assert "Invoice 4417 paid" in got.text
 
 
-def test_pdf_without_text_layer_is_refused(tmp_path):
+def test_pdf_without_text_layer_goes_to_ocr(tmp_path):
+    # The page is blank, so OCR finds no text, and the file keeps none.
     p = write(tmp_path / "f.pdf", pdf_with_text(None))
+    assert extract.extract(p, "pdf") == extract.Extracted("", None, False)
+    # Inside a zip, there is no OCR.
     with pytest.raises(ExtractError, match="no text layer"):
-        extract.extract(p, "pdf")
+        extract.extract_bytes(pdf_with_text(None), "pdf")
 
 
 def test_broken_pdf_is_refused(tmp_path):
