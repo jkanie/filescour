@@ -40,7 +40,7 @@ Anyone with a lot of files on their own drives who needs to find a document by w
 - OCR: the `tesseract` command from Tesseract, and the `pdftoppm` command from Poppler for scanned PDFs, each run as a separate program. Built and tested with Tesseract 5.3.4 and Poppler 24.02.0.
 - Database: PostgreSQL with the `pg_trgm` extension. Built and tested with PostgreSQL 16.15. The schema uses generated columns, which need PostgreSQL 12 or later.
 - Front-end: Next.js 16.4.6 with React 19.2.9 and TypeScript 5.9.3, built and tested with Node.js 22.23.4.
-- Tests: pytest 8.4.0 with Hypothesis 6.135.0 and Pillow 13.0.0 (which draws the test images) for the back-end, and Vitest 3.2.4 for the front-end.
+- Tests: pytest 8.4.0 with Hypothesis 6.135.0 and Pillow 13.0.0 (which draws the test images) for the back-end, and Vitest 4.1.12 for the front-end.
 
 ## Set-up
 
