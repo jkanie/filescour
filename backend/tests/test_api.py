@@ -281,3 +281,29 @@ def test_failed_jobs_can_be_queued_again(conn, tmp_path):
         assert c.post("/jobs/failed/retry").json() == {"requeued": 0}
         hits = c.get("/search", params={"q": "café", "mode": "words"}).json()["hits"]
         assert [h["path"] for h in hits] == [str(tmp_path / "bad.txt")]
+
+
+def test_nul_characters_and_numbers_past_bigint_get_422(conn, tmp_path):
+    # Each of these gave 500 before: PostgreSQL text cannot hold NUL, os.lstat refuses it in a path, and a number
+    # past the largest bigint failed in the query.
+    big = 2**63
+    with client() as c:
+        rid = c.post("/roots", json={"path": str(tmp_path)}).json()["id"]
+        for method, path, kwargs in [
+            ("GET", "/search", {"params": {"q": "a\x00b"}}),
+            ("GET", "/search", {"params": {"folder": "/x\x00"}}),
+            ("GET", "/search", {"params": {"ext": "md\x00"}}),
+            ("GET", "/search", {"params": {"offset": big}}),
+            ("GET", "/search", {"params": {"min_size": big}}),
+            ("GET", "/export", {"params": {"offset": big}}),
+            ("GET", f"/roots/{rid}/largest", {"params": {"ext": "\x00"}}),
+            ("GET", f"/roots/{rid}/newest", {"params": {"min_size": big}}),
+            ("GET", f"/roots/{big}", {}),
+            ("GET", "/jobs", {"params": {"root": big}}),
+            ("POST", "/roots", {"json": {"path": str(tmp_path) + "\x00"}}),
+            ("POST", "/fetch", {"json": {"paths": ["/x\x00y"]}}),
+        ]:
+            r = c.request(method, path, **kwargs)
+            assert r.status_code == 422, (method, path, kwargs, r.status_code, r.text[:200])
+        # The largest bigint itself is still fine.
+        assert c.get("/search", params={"offset": big - 1}).status_code == 200

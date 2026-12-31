@@ -5,17 +5,33 @@ from __future__ import annotations
 import os
 from contextlib import asynccontextmanager
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Response
+from fastapi import Path as PathParam
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import PlainTextResponse
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
 
 from . import __version__, db, export, fetch, indexer, jobs
 from .search import MAX_LIMIT, BadQuery, Filters, norm_exts, search
 
 ORIGINS_ENV = "FILESCOUR_CORS_ORIGINS"
+
+# The largest PostgreSQL bigint, the column type of every id and size the queries compare with, and the largest
+# OFFSET. A bigger number is refused with 422 instead of failing in PostgreSQL.
+PG_BIGINT_MAX = 2**63 - 1
+
+
+def _no_nul(value: str) -> str:
+    # PostgreSQL text cannot hold NUL (0x00), and no file path holds one: such a value is refused with 422.
+    if "\x00" in value:
+        raise ValueError("cannot hold a NUL character (0x00)")
+    return value
+
+
+Text = Annotated[str, AfterValidator(_no_nul)]
+RootId = Annotated[int, PathParam(le=PG_BIGINT_MAX)]
 
 
 def get_conn():
@@ -43,20 +59,20 @@ app.add_middleware(
 
 
 class RootIn(BaseModel):
-    path: str
+    path: Text
     extract_unknown: bool = False
 
 
 class FetchIn(BaseModel):
-    paths: list[str] = Field(min_length=1, max_length=MAX_LIMIT)
+    paths: list[Text] = Field(min_length=1, max_length=MAX_LIMIT)
     mode: Literal["temporary", "keep"] = "temporary"
 
 
 def _filters(
-    folder: str | None = None,
-    ext: list[str] = Query(default=[]),
-    min_size: int | None = Query(default=None, ge=0),
-    max_size: int | None = Query(default=None, ge=0),
+    folder: Text | None = None,
+    ext: list[Text] = Query(default=[]),
+    min_size: int | None = Query(default=None, ge=0, le=PG_BIGINT_MAX),
+    max_size: int | None = Query(default=None, ge=0, le=PG_BIGINT_MAX),
     modified_after: datetime | None = None,
     modified_before: datetime | None = None,
     source: Literal["file", "pdf", "doc", "ocr", "none"] | None = None,
@@ -108,7 +124,7 @@ def list_roots(conn=Depends(get_conn)):
 
 
 @app.get("/roots/{root_id}")
-def get_root(root_id: int, conn=Depends(get_conn)):
+def get_root(root_id: RootId, conn=Depends(get_conn)):
     row = conn.execute(ROOT_COUNTS + " WHERE r.id = %s GROUP BY r.id", (root_id,)).fetchone()
     if row is None:
         raise HTTPException(status_code=404, detail=f"no folder with id {root_id}")
@@ -116,7 +132,7 @@ def get_root(root_id: int, conn=Depends(get_conn)):
 
 
 @app.get("/roots/{root_id}/extensions")
-def root_extensions(root_id: int, conn=Depends(get_conn)):
+def root_extensions(root_id: RootId, conn=Depends(get_conn)):
     # The file endings of 1 folder, for the ext filter of /search: the most files 1st, then A to Z. Zip entries count,
     # since /search finds them too. A file with no ending has "" as its ext.
     if conn.execute("SELECT 1 FROM roots WHERE id = %s", (root_id,)).fetchone() is None:
@@ -131,10 +147,10 @@ def root_extensions(root_id: int, conn=Depends(get_conn)):
 
 @app.get("/roots/{root_id}/largest")
 def root_largest(
-    root_id: int,
+    root_id: RootId,
     limit: int = Query(10, ge=1, le=MAX_LIMIT),
-    ext: list[str] = Query(default=[]),
-    min_size: int = Query(0, ge=0),
+    ext: list[Text] = Query(default=[]),
+    min_size: int = Query(0, ge=0, le=PG_BIGINT_MAX),
     conn=Depends(get_conn),
 ):
     # The biggest files of 1 folder, such as to free space: the most bytes 1st, then by path. A zip counts as 1 file
@@ -146,10 +162,10 @@ def root_largest(
 
 @app.get("/roots/{root_id}/newest")
 def root_newest(
-    root_id: int,
+    root_id: RootId,
     limit: int = Query(10, ge=1, le=MAX_LIMIT),
-    ext: list[str] = Query(default=[]),
-    min_size: int = Query(0, ge=0),
+    ext: list[Text] = Query(default=[]),
+    min_size: int = Query(0, ge=0, le=PG_BIGINT_MAX),
     conn=Depends(get_conn),
 ):
     # The files of 1 folder changed last, such as to find what was just saved: the newest mtime 1st, then by path.
@@ -188,14 +204,14 @@ def create_root(body: RootIn, response: Response, conn=Depends(get_conn)):
 
 
 @app.delete("/roots/{root_id}", status_code=204)
-def delete_root(root_id: int, conn=Depends(get_conn)):
+def delete_root(root_id: RootId, conn=Depends(get_conn)):
     gone = conn.execute("DELETE FROM roots WHERE id = %s", (root_id,)).rowcount
     if not gone:
         raise HTTPException(status_code=404, detail=f"no folder with id {root_id}")
 
 
 @app.post("/roots/{root_id}/scan")
-def scan(root_id: int, conn=Depends(get_conn)):
+def scan(root_id: RootId, conn=Depends(get_conn)):
     try:
         result = indexer.scan_root(conn, root_id)
     except KeyError as exc:
@@ -210,7 +226,7 @@ def _check_root(conn, root):
 
 
 @app.get("/jobs")
-def job_summary(root: int | None = Query(default=None), conn=Depends(get_conn)):
+def job_summary(root: int | None = Query(default=None, le=PG_BIGINT_MAX), conn=Depends(get_conn)):
     # With ?root=ID, only the jobs of that folder's files. no_ocr counts the images and scanned PDFs left unread
     # because tesseract or pdftoppm is not on PATH: their jobs count as skipped.
     _check_root(conn, root)
@@ -220,7 +236,7 @@ def job_summary(root: int | None = Query(default=None), conn=Depends(get_conn)):
 @app.get("/jobs/failed")
 def failed_jobs(
     limit: int = Query(default=100, ge=1, le=1000),
-    root: int | None = Query(default=None),
+    root: int | None = Query(default=None, le=PG_BIGINT_MAX),
     conn=Depends(get_conn),
 ):
     # ?root=ID lists only the failed jobs of that folder's files, as for GET /jobs.
@@ -229,7 +245,7 @@ def failed_jobs(
 
 
 @app.post("/jobs/failed/retry")
-def retry_failed_jobs(root: int | None = Query(default=None), conn=Depends(get_conn)):
+def retry_failed_jobs(root: int | None = Query(default=None, le=PG_BIGINT_MAX), conn=Depends(get_conn)):
     # ?root=ID queues again only the failed jobs of that folder's files, such as after fixing the files of 1 folder.
     _check_root(conn, root)
     return {"requeued": jobs.retry_failed(conn, root)}
@@ -272,12 +288,12 @@ def fetch_run(
 
 @app.get("/search")
 def do_search(
-    q: str = "",
+    q: Text = "",
     mode: Literal["name", "path", "regex", "words"] = "name",
     ignore_case: bool = True,
     limit: int = Query(default=200, ge=1, le=MAX_LIMIT),
     sort: Sort = "path",
-    offset: int = Query(default=0, ge=0),
+    offset: int = Query(default=0, ge=0, le=PG_BIGINT_MAX),
     filters: Filters = Depends(_filters),
     conn=Depends(get_conn),
 ):
@@ -292,12 +308,12 @@ def do_search(
 @app.get("/export")
 def do_export(
     format: Literal["csv", "json"] = "csv",
-    q: str = "",
+    q: Text = "",
     mode: Literal["name", "path", "regex", "words"] = "name",
     ignore_case: bool = True,
     limit: int = Query(default=MAX_LIMIT, ge=1, le=MAX_LIMIT),
     sort: Sort = "path",
-    offset: int = Query(default=0, ge=0),
+    offset: int = Query(default=0, ge=0, le=PG_BIGINT_MAX),
     filters: Filters = Depends(_filters),
     conn=Depends(get_conn),
 ):
