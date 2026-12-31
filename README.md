@@ -4,6 +4,10 @@
 
 A web app that indexes the folders you choose and searches them by file name, by full path, by the text inside the files (regular expressions or words). Every search takes the same filters, and the results export to CSV or JSON.
 
+![A words search for "invoice": a Markdown note, a PNG receipt, a scanned PDF, the last 2 read by OCR](docs/images/search-ocr.png)
+
+The search screen on a made-up folder. The "Text from" column says `ocr` for the text that Tesseract read from the image and from the scanned PDF.
+
 An example: search the text for `4417` and get every file, in all the folders you added, whose text holds `4417`, each with its matching lines. For OneDrive or Dropbox folders, it never down-loads a file behind your back. On request, it down-loads online-only files, reads them, then puts each one back online only.
 
 ## What it does
