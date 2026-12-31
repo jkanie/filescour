@@ -26,7 +26,7 @@ An example: search the text for `4417` and get every file, in all the folders yo
   - Text, by regular expression: PostgreSQL's own engine, line by line, like `grep`. Each hit lists up to 5 matching lines from the top of the file, with their line numbers.
   - Text, by words: PostgreSQL full-text search, with a short snippet per hit.
 - Filters by folder (sub-folders included), file type, size range, modified date range, where the text came from (a text file, a PDF, a Word or OpenDocument file, OCR of an image or a scanned PDF, no text at all), where the data is (on this disk, online only, not known). Every filter is 1 condition in the query, which lets them combine freely.
-- Exports the results to CSV or JSON. Both files record the query and filters that produced them.
+- Exports the results to CSV or JSON. Both files record the query and filters that produced them. In the CSV, a name or a line of text that starts with `=`, `+`, `-`, `@`, their full-width forms, a tab, a carriage return, a line feed gets a `'` in front, as OWASP's CSV injection page advises, such that a spreadsheet does not run a formula that a file holds. The JSON keeps every value as it is.
 - Runs the job queue on PostgreSQL. Workers claim jobs with `FOR UPDATE SKIP LOCKED`. Several can therefore run at once, and no 2 ever take the same job.
 - Puts a job back in the queue when its worker died: each run of the queue (`work`, `POST /jobs/run`) 1st re-queues every job that has been `running` for more than 30 minutes, with the reason in its error column. A job claimed 3 times fails for good, with "gave up after 3 attempts" as its reason. `work` prints both counts when either is above 0, and `POST /jobs/run` answers with `requeued` and `gave_up` beside `processed`.
 

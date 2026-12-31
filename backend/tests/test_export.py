@@ -1,3 +1,4 @@
+import csv
 import json
 
 from filescour import export, indexer, jobs
@@ -69,4 +70,25 @@ def test_the_header_names_a_sort_other_than_the_default(conn, tmp_path):
     assert export.to_csv(search(conn, "", "name", sort="size")).startswith(
         '# filescour search: {"filters": {}, "ignore_case": true, "mode": "name", '
         '"query": "", "returned": 3, "sort": "size", "total": 3}\n')
+
+
+def test_csv_cells_that_a_spreadsheet_reads_as_a_formula_get_a_quote(conn, tmp_path):
+    # A file can hold any text, and a name can start with =. Opened in a spreadsheet, these were formulas.
+    # 5 lines, as many as a hit lists.
+    lines = ['=HYPERLINK("https://example.com/x","total 4417")', "a 4417 that is fine", "+4417", "-4417 left",
+             "@SUM(4417)"]
+    write(tmp_path / "=4417.txt", "\n".join(lines) + "\n", mtime_ns=NS)
+    indexer.scan_root(conn, indexer.add_root(conn, str(tmp_path)))
+    jobs.run(conn)
+    result = search(conn, "4417", "regex")
+    rows = export.to_csv(result).splitlines()[2:]
+    cells = [next(csv.reader([r])) for r in rows]
+    assert [c[1] for c in cells] == ["'=4417.txt"] * 5
+    assert [c[-1] for c in cells] == ["'" + lines[0], lines[1]] + ["'" + t for t in lines[2:]]
+    assert export.csv_cell("\uff1d4417") == "'\uff1d4417"
+    assert export.csv_cell(4417) == 4417
+    # The JSON keeps the name and every line as they are.
+    hit = json.loads(export.to_json(result))["hits"][0]
+    assert hit["name"] == "=4417.txt"
+    assert [ln["text"] for ln in hit["lines"]] == lines
 

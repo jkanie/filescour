@@ -14,6 +14,16 @@ from .search import Result
 
 CSV_COLUMNS = ["path", "name", "ext", "size", "modified", "source", "cloud", "line", "text"]
 
+# File names and the text of each line come from the indexed files, so anyone who can write a file there can put
+# =HYPERLINK(...) in a result. In the CSV, a cell that a spreadsheet could read as a formula gets a ' in front, as
+# OWASP's CSV injection page advises: 1 that starts with =, +, -, @, their full-width forms, a tab, a carriage
+# return, a line feed. The JSON export keeps every value as it is.
+FORMULA_START = ("=", "+", "-", "@", "\t", "\r", "\n", "\uff1d", "\uff0b", "\uff0d", "\uff20")
+
+
+def csv_cell(value):
+    return "'" + value if isinstance(value, str) and value.startswith(FORMULA_START) else value
+
 
 def query_header(result: Result) -> dict:
     header = {
@@ -62,10 +72,10 @@ def to_csv(result: Result) -> str:
     writer = csv.writer(out, lineterminator="\n")
     writer.writerow(CSV_COLUMNS)
     for h in result.hits:
-        base = [h.path, h.name, h.ext, h.size, h.modified, h.source or "", h.cloud]
+        base = [csv_cell(v) for v in (h.path, h.name, h.ext, h.size, h.modified, h.source or "", h.cloud)]
         if h.lines:
             for ln in h.lines:
-                writer.writerow(base + ["" if ln.line is None else ln.line, ln.text])
+                writer.writerow(base + ["" if ln.line is None else ln.line, csv_cell(ln.text)])
         else:
             writer.writerow(base + ["", ""])
     return out.getvalue()
