@@ -107,7 +107,7 @@ def test_text_from_images_is_found_by_every_text_search_and_the_source_filter(co
     assert names(search(conn, "invoice 4417", "words", Filters(source="pdf"))) == ["real.pdf"]
     assert names(search(conn, "", "name", Filters(source="ocr", exts=("pdf",)))) == ["old.pdf"]
     assert search(conn, "", "name", Filters(source="none")).hits == []
-    with TestClient(app) as c:
+    with TestClient(app, base_url="http://localhost") as c:
         body = c.get("/search", params={"q": "4417", "mode": "words", "source": "ocr"}).json()
         assert [h["name"] for h in body["hits"]] == ["may.png", "old.pdf"]
         assert body["search"]["filters"] == {"source": "ocr"}
@@ -174,7 +174,7 @@ def test_without_tesseract_images_keep_name_path_size_date_and_nothing_fails(con
     assert names(search(conn, "", "name", Filters(source="none"))) == ["may.png", "old.pdf"]
     assert names(search(conn, "may", "name")) == ["may.png"]
     assert names(search(conn, "4417", "regex")) == ["a.txt", "real.pdf"]
-    with TestClient(app) as c:
+    with TestClient(app, base_url="http://localhost") as c:
         assert c.get("/jobs").json() == {"queued": 0, "running": 0, "done": 2, "failed": 0,
                                          "skipped": 2, "no_ocr": 2}
         assert c.get("/jobs", params={"root": rid}).json()["no_ocr"] == 2

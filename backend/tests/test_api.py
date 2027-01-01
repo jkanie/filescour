@@ -1,6 +1,7 @@
 import os
 import zipfile
 
+import pytest
 from fastapi.testclient import TestClient
 
 from filescour.api import app
@@ -9,7 +10,7 @@ from .helpers import write
 
 
 def client():
-    return TestClient(app)
+    return TestClient(app, base_url="http://localhost")
 
 
 def test_end_to_end(conn, tmp_path):
@@ -307,3 +308,26 @@ def test_nul_characters_and_numbers_past_bigint_get_422(conn, tmp_path):
             assert r.status_code == 422, (method, path, kwargs, r.status_code, r.text[:200])
         # The largest bigint itself is still fine.
         assert c.get("/search", params={"offset": big - 1}).status_code == 200
+
+
+@pytest.mark.parametrize("host", ["evil.example", "evil.example:8000", "192.168.1.20:8000", "localhost.evil.example"])
+def test_a_host_name_from_elsewhere_is_refused(host, monkeypatch):
+    # DNS rebinding: a page under another name, pointed at 127.0.0.1, reads the API as same-origin.
+    monkeypatch.delenv("FILESCOUR_ALLOWED_HOSTS", raising=False)
+    r = TestClient(app, base_url=f"http://{host}").get("/search", params={"q": "x"})
+    assert r.status_code == 400
+    assert "FILESCOUR_ALLOWED_HOSTS" in r.text
+
+
+@pytest.mark.parametrize("host", ["localhost:8000", "127.0.0.1:8000", "[::1]:8000", "LOCALHOST"])
+def test_local_host_names_are_allowed(conn, host, monkeypatch):
+    monkeypatch.delenv("FILESCOUR_ALLOWED_HOSTS", raising=False)
+    r = TestClient(app, base_url=f"http://{host}").get("/search", params={"q": "x"})
+    assert r.status_code == 200
+
+
+def test_allowed_hosts_can_name_more(conn, monkeypatch):
+    monkeypatch.setenv("FILESCOUR_ALLOWED_HOSTS", "localhost, filescour.lan")
+    assert TestClient(app, base_url="http://filescour.lan:8000").get("/search", params={"q": "x"}).status_code == 200
+    assert TestClient(app, base_url="http://127.0.0.1:8000").get("/search", params={"q": "x"}).status_code == 400
+

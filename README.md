@@ -80,7 +80,7 @@ npm ci
 npm run dev
 ```
 
-The screen calls the API at `http://localhost:8000`. Set `NEXT_PUBLIC_FILESCOUR_API` to use another address, and set `FILESCOUR_CORS_ORIGINS` on the API (a comma-separated list) when the screen runs anywhere other than `http://localhost:3000`.
+The screen calls the API at `http://localhost:8000`. Set `NEXT_PUBLIC_FILESCOUR_API` to use another address, and set `FILESCOUR_CORS_ORIGINS` on the API (a comma-separated list) when the screen runs anywhere other than `http://localhost:3000`. The API answers only requests whose `Host` is `localhost`, `127.0.0.1` or `[::1]`, any port, and refuses others with 400. A web page that points its own name at 127.0.0.1 (DNS rebinding) could otherwise read the search results, with the lines of your files, as same-origin. Set `FILESCOUR_ALLOWED_HOSTS` (a comma-separated list) to reach the API under another name.
 
 ### From the command line
 

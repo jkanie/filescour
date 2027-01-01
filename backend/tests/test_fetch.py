@@ -251,7 +251,7 @@ def test_the_api(conn, online_tree, monkeypatch):
     from filescour.api import app
 
     attrs, f = online_tree
-    with TestClient(app) as c:
+    with TestClient(app, base_url="http://localhost") as c:
         r = c.post("/fetch", json={"paths": [f["a"], f["c"]], "mode": "temporary"})
         assert r.status_code == 200
         assert r.json() == {"queued": 1, "bytes": os.path.getsize(f["a"]),

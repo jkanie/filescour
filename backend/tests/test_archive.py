@@ -381,7 +381,7 @@ def test_the_api_shows_entries(conn, tmp_path):
 
     zp = str(write(tmp_path / "backup.zip", zip_bytes(BACKUP)))
     write(tmp_path / "plain.txt", "plain\n")
-    with TestClient(app) as c:
+    with TestClient(app, base_url="http://localhost") as c:
         rid = c.post("/roots", json={"path": str(tmp_path)}).json()["id"]
         assert c.post(f"/roots/{rid}/scan").json()["queued"] == 2
         assert c.post("/jobs/run").json()["done"] == 2

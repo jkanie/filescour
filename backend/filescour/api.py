@@ -17,6 +17,8 @@ from . import __version__, db, export, fetch, indexer, jobs
 from .search import MAX_LIMIT, BadQuery, Filters, norm_exts, search
 
 ORIGINS_ENV = "FILESCOUR_CORS_ORIGINS"
+HOSTS_ENV = "FILESCOUR_ALLOWED_HOSTS"
+DEFAULT_HOSTS = "localhost,127.0.0.1,[::1]"
 
 # The largest PostgreSQL bigint, the column type of every id and size the queries compare with, and the largest
 # OFFSET. A bigger number is refused with 422 instead of failing in PostgreSQL.
@@ -56,6 +58,30 @@ app.add_middleware(
     allow_methods=["GET", "POST", "DELETE"],
     allow_headers=["*"],
 )
+
+
+def _host_name(header: str) -> str:
+    """The host of a Host header, without its port: [::1]:8000 gives [::1], localhost:8000 gives localhost."""
+    host = header.strip().lower()
+    if host.startswith("["):
+        end = host.find("]")
+        return host[: end + 1] if end > 0 else host
+    return host.rsplit(":", 1)[0] if host.count(":") == 1 else host
+
+
+@app.middleware("http")
+async def only_known_host_names(request, call_next):
+    # A web page cannot read this API across origins (see CORS above), but DNS rebinding gets round that: a page
+    # at http://evil.example:8000 has its name point at 127.0.0.1, and its own scripts then read /search and every
+    # matching line of the indexed files as same-origin. Such a request still names evil.example in its Host
+    # header, so a host outside FILESCOUR_ALLOWED_HOSTS is refused before any query runs.
+    allowed = {h.strip().lower() for h in os.environ.get(HOSTS_ENV, DEFAULT_HOSTS).split(",") if h.strip()}
+    if _host_name(request.headers.get("host", "")) not in allowed:
+        return PlainTextResponse(
+            f"Host not allowed. Add it to {HOSTS_ENV} (a comma-separated list) to use the API under that name.",
+            status_code=400,
+        )
+    return await call_next(request)
 
 
 class RootIn(BaseModel):
