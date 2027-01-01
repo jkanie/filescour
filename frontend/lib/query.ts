@@ -63,8 +63,17 @@ export function mbToBytes(text: string, label: string): number | null {
 
 function dayStartUtc(day: string, label: string): Date {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
-  const d = m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])) : null;
-  if (!d || d.getUTCDate() !== +m![3]) {
+  // Date.UTC moves a day or a month past its end on to the next one (2026-13-01 is 2027-01-01), so the
+  // date it gives must have the same year, month and day as the text. setUTCFullYear, not Date.UTC, keeps
+  // the years 0 to 99 as they are.
+  const d = m ? new Date(0) : null;
+  d?.setUTCFullYear(+m![1], +m![2] - 1, +m![3]);
+  if (
+    !d ||
+    d.getUTCFullYear() !== +m![1] ||
+    d.getUTCMonth() !== +m![2] - 1 ||
+    d.getUTCDate() !== +m![3]
+  ) {
     throw new FormError(`${label} must be a date such as 2026-01-31.`);
   }
   return d;

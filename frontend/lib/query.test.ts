@@ -84,6 +84,11 @@ describe("toParams", () => {
     );
   });
 
+  it("keeps a year below 100 as it is", () => {
+    const p = toParams(form({ modifiedFrom: "0099-06-01" }));
+    expect(p.get("modified_after")).toBe("0099-06-01T00:00:00.000Z");
+  });
+
   it("includes the whole last day, across a year end", () => {
     const p = toParams(form({ modifiedTo: "2025-12-31" }));
     expect(p.get("modified_before")).toBe("2026-01-01T00:00:00.000Z");
@@ -94,6 +99,8 @@ describe("toParams", () => {
     [{ maxSizeMb: "lots" }, "Largest size must be"],
     [{ minSizeMb: "3", maxSizeMb: "2" }, "larger than largest"],
     [{ modifiedFrom: "2026-02-30" }, "Modified from must be a date"],
+    [{ modifiedFrom: "2026-13-01" }, "Modified from must be a date"],
+    [{ modifiedTo: "2026-00-10" }, "Modified to must be a date"],
     [{ modifiedTo: "31/01/2026" }, "Modified to must be a date"],
     [{ mode: "regex" as const, q: " " }, "regular expression"],
     [{ mode: "words" as const, q: "" }, "at least 1 word"],
