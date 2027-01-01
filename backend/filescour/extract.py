@@ -11,6 +11,7 @@ A zip file has no text of its own: its entries become rows (see archive.py).
 from __future__ import annotations
 
 import io
+import unicodedata
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -92,8 +93,10 @@ def wants_reading(ext: str) -> bool:
 
 
 def _clip(text: str) -> tuple[str, bool]:
-    # PostgreSQL text cannot hold NUL characters.
-    text = text.replace("\x00", "")
+    # PostgreSQL text cannot hold NUL characters. NFC writes é as 1 code
+    # point, as search() writes the query, so text that stores it as e plus
+    # U+0301 (a combining acute accent) is found by a typed "café" too.
+    text = unicodedata.normalize("NFC", text.replace("\x00", ""))
     if len(text) > MAX_CHARS:
         return text[:MAX_CHARS], True
     return text, False

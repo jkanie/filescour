@@ -56,6 +56,23 @@ def test_case_sensitive_search(conn, tmp_path):
     assert [h.name for h in search(conn, "^Total", "regex", ignore_case=False).hits] == ["Report.txt"]
 
 
+def test_an_accent_stored_as_a_combining_mark_is_found_by_its_1_code_point_form(conn, tmp_path):
+    nfc, nfd = "caf\u00e9", "cafe\u0301"
+    # A file made on a Mac: its name and its text write é as e plus U+0301.
+    build(conn, tmp_path, {f"{nfd} menu.txt": f"{nfd} au lait\n", "plain.txt": "cafe noir\n"})
+    for q in (nfc, nfd, nfc.upper()):
+        assert [h.name for h in search(conn, q, "name").hits] == [f"{nfd} menu.txt"], q
+        assert [h.name for h in search(conn, q, "words").hits] == [f"{nfd} menu.txt"], q
+    assert [h.name for h in search(conn, nfc, "path").hits] == [f"{nfd} menu.txt"]
+    assert [h.name for h in search(conn, nfc, "name", ignore_case=False).hits] == [f"{nfd} menu.txt"]
+    (hit,) = search(conn, nfc + " au", "regex").hits
+    assert [ln.text for ln in hit.lines] == [f"{nfc} au lait"]
+    # The result reports the query as it was asked.
+    assert search(conn, nfd, "regex").query == nfd
+    # "cafe" is not "café" in either form.
+    assert [h.name for h in search(conn, "cafe ", "name").hits] == []
+
+
 def test_word_and_odf_text_is_searchable_and_filterable(conn, tmp_path):
     build(conn, tmp_path, {
         "letter.docx": docx_bytes(["Dear Ms Rao,", "Order 4417 ships on Monday."]),

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import unicodedata
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 
@@ -165,12 +166,22 @@ def search(conn: psycopg.Connection, q: str, mode: str = "name",
         raise BadQuery(f"limit must be from 1 to {MAX_LIMIT}")
     where, args = _filter_sql(filters)
     lines_sql, lines_args = "NULL::json", []
+    asked = q
+    if mode in ("regex", "words"):
+        # The index keeps text in NFC (see extract.py), so the query does too.
+        # The result still reports the query as it was asked.
+        q = unicodedata.normalize("NFC", q)
 
     if mode in ("name", "path"):
         if q:
+            # Names are stored as the file system gives them, and a file made
+            # on a Mac often writes é as e plus U+0301, its NFD form. The query
+            # matches either form, so a typed "café" finds both.
             col = "f.name" if mode == "name" else "f.path"
-            where.append(f"{col} {'ILIKE' if ignore_case else 'LIKE'} %s")
-            args.append("%" + _like_escape(q) + "%")
+            op = "ILIKE" if ignore_case else "LIKE"
+            forms = dict.fromkeys(unicodedata.normalize(f, q) for f in ("NFC", "NFD"))
+            where.append("(" + " OR ".join(f"{col} {op} %s" for _ in forms) + ")")
+            args.extend("%" + _like_escape(form) + "%" for form in forms)
     elif mode == "regex":
         if not q:
             raise BadQuery("a regular expression is needed for regex mode")
@@ -234,4 +245,4 @@ def search(conn: psycopg.Connection, q: str, mode: str = "name",
             truncated=truncated, archive=archive,
             lines=[_line(x) for x in (lines or [])],
         ))
-    return Result(mode, q, ignore_case, filters, total, hits, sort, offset)
+    return Result(mode, asked, ignore_case, filters, total, hits, sort, offset)
