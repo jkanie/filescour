@@ -13,6 +13,7 @@ An example: search the text for `4417` and get every file, in all the folders yo
 ## What it does
 
 - Indexes 1 or more folders, recursively. It skips every name that starts with a dot (such as `.git`) and never follows a symbolic link. A link loop therefore cannot trap a scan.
+- Leaves out a file or folder whose name is not valid Unicode, such as `caf\xe9.txt` from an old Latin-1 disk on Linux, with all that is below it, because PostgreSQL text cannot hold such a name. The scan goes on with the other files and counts what it left out: `2 left out (name not valid Unicode)` after the CLI's `scan` line, `bad_names` in the API's scan answer.
 - Records each file's name, path, type, size, modified time, cloud state at once, all from the folder listing, with no file opened. Text extraction is slower, and it runs afterwards from a job queue.
 - Never opens a file whose data is online only, such as a OneDrive or Dropbox file that is not on this device. Opening one would make the cloud service down-load it. See [Online-only files](#online-only-files).
 - Reads online-only files on request: it down-loads each one, reads its text, then sets it back to online only, or keeps it on this device if you ask. A journal row records each file's earlier state before anything changes it, so after a crash or a restart, the next run still puts every file back. See [Reading online-only files](#reading-online-only-files). Windows only.

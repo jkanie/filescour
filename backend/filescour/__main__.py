@@ -60,7 +60,9 @@ def main(argv: list[str]) -> int:
                 r = indexer.scan_root(conn, root_id)
                 print(f"folder {root_id}: {r.added} added, {r.changed} changed, "
                       f"{r.unchanged} unchanged, {r.removed} removed, {r.queued} queued, "
-                      f"{r.held} not read (online only or cloud state not known)")
+                      f"{r.held} not read (online only or cloud state not known)"
+                      + (f", {r.bad_names} left out (name not valid Unicode)"
+                         if r.bad_names else ""))
         elif cmd == "work" and not rest:
             r = jobs.run_counts(conn)
             s = jobs.summary(conn)

@@ -1,4 +1,7 @@
 import os
+import sys
+
+import pytest
 
 from filescour import indexer, jobs
 
@@ -87,3 +90,27 @@ def test_microseconds_survive_the_round_trip(conn, tmp_path):
     assert indexer.scan_root(conn, rid).unchanged == 1
     (mtime,) = conn.execute("SELECT mtime FROM files").fetchone()
     assert int(mtime.timestamp() * 1_000_000) == ns // 1000
+
+
+def test_valid_unicode():
+    assert indexer.valid_unicode("caf\u00e9.txt")
+    # caf\xe9.txt from a Latin-1 disk, as os.scandir gives it on Linux.
+    assert not indexer.valid_unicode("caf\udce9.txt")
+    # Half of a UTF-16 pair standing alone, as a Windows name can hold.
+    assert not indexer.valid_unicode("a\ud800.txt")
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="macOS and Windows refuse such names")
+def test_names_that_are_not_valid_unicode_are_left_out(conn, tmp_path):
+    # 1 such file and 1 such folder stopped the whole scan with a UnicodeEncodeError,
+    # and the other files of the folder were not indexed either.
+    write(tmp_path / "ok.txt", "plain text\n")
+    os.mkdir(os.path.join(os.fsencode(tmp_path), b"Ordner\xe4"))
+    for name in (b"caf\xe9.txt", b"Ordner\xe4/inside.txt"):
+        with open(os.path.join(os.fsencode(tmp_path), name), "wb") as f:
+            f.write(b"text\n")
+    rid, result = index(conn, tmp_path)
+    assert (result.added, result.bad_names) == (1, 2)
+    assert [r[1] for r in rows(conn)] == ["ok.txt"]
+    assert indexer.scan_root(conn, rid).bad_names == 2
+

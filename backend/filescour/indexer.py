@@ -42,6 +42,7 @@ class ScanResult:
     removed: int
     queued: int
     held: int  # text-type and zip files left unread because their data may be online
+    bad_names: int = 0  # files and folders left out because their names are not valid Unicode
 
 
 def mtime_of(st: os.stat_result) -> datetime:
@@ -54,13 +55,31 @@ def ext_of(name: str) -> str:
     return suffix[1:].lower() if suffix else ""
 
 
-def walk(root: str):
+def valid_unicode(name: str) -> bool:
+    """False for a name that PostgreSQL text cannot hold.
+
+    On Linux, a name in another encoding, such as caf\\xe9.txt from an old
+    Latin-1 disk, comes from os.scandir with each such byte as a lone
+    surrogate (U+DCE9). On Windows, a name can hold half of a UTF-16 pair
+    standing alone. Neither encodes as UTF-8.
+    """
+    try:
+        name.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def walk(root: str, bad_names: list[str] | None = None):
     """Yield (path, name, stat) for every regular file under root.
 
     Names starting with a dot are skipped, folders included, and symbolic
     links are never followed, so a link loop cannot trap the scan. Each stat
     comes from the folder listing (os.DirEntry.stat), which on Windows needs
     no system call and never opens the file.
+
+    A file or folder whose name is not valid Unicode is left out, with all
+    that is below it, and its path goes into bad_names when that is given.
     """
     stack = [root]
     while stack:
@@ -73,6 +92,10 @@ def walk(root: str):
         subfolders = []
         for entry in entries:
             if entry.name.startswith("."):
+                continue
+            if not valid_unicode(entry.name):
+                if bad_names is not None:
+                    bad_names.append(entry.path)
                 continue
             try:
                 if entry.is_dir(follow_symlinks=False):
@@ -141,7 +164,8 @@ def scan_root(conn: psycopg.Connection, root_id: int) -> ScanResult:
             )
         }
         seen: set[str] = set()
-        for path, name, st in walk(root):
+        bad_names: list[str] = []
+        for path, name, st in walk(root, bad_names):
             seen.add(path)
             ext = ext_of(name)
             mtime = mtime_of(st)
@@ -210,4 +234,4 @@ def scan_root(conn: psycopg.Connection, root_id: int) -> ScanResult:
         if gone:
             conn.execute("DELETE FROM files WHERE id = ANY(%s)", (gone,))
             removed = len(gone)
-    return ScanResult(added, changed, unchanged, removed, queued, held)
+    return ScanResult(added, changed, unchanged, removed, queued, held, len(bad_names))
