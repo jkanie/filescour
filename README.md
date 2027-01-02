@@ -275,9 +275,9 @@ path,name,ext,size,modified,source,cloud,line,text
 ## Limits today
 
 - The online-only check reads real Windows attributes only when filescour runs on Windows. That code path has not been run yet (the tests here use a stand-in), and the tool has not been tried on a real OneDrive or Dropbox folder.
-- Inside WSL, every file on a Windows drive is `unknown`, and its text is not read unless its folder allows it. Reading the Windows attributes from WSL is item 9 in [ROADMAP.md](ROADMAP.md).
+- Inside WSL, every file on a Windows drive is `unknown`, and its text is not read unless its folder allows it. Reading the Windows attributes from WSL is not built yet.
 - Reading online-only files runs only on Windows, and it uses the OneDrive commands above. It has not been run on Windows yet (the tests use a stand-in), and it is not known whether Dropbox acts on the same commands.
-- A down-load run happens inside 1 request to the API, which is slow for many files. A background worker is item 1 in [ROADMAP.md](ROADMAP.md).
+- A down-load run happens inside 1 request to the API, which is slow for many files. A background worker is not built yet.
 - OCR is only as good as the image. Tesseract's own guide, [Improving the quality of the output](https://tesseract-ocr.github.io/tessdoc/ImproveQuality.html), says that it works best at 300 dots per inch or more, and that a page too skewed reads much worse. filescour reads each image as it is, with no straightening or resizing.
 - A PDF with text on some pages only is read from its text layer, and its scanned pages are not read with OCR.
 - Images and scanned PDFs inside a zip are not read with OCR.
