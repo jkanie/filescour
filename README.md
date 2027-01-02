@@ -51,6 +51,7 @@ You need a PostgreSQL server that you can create databases on, Python 3.11 or la
 On WSL or Ubuntu, install Tesseract and Poppler:
 
 ```sh
+sudo apt update
 sudo apt install tesseract-ocr poppler-utils
 ```
 
@@ -122,7 +123,7 @@ npm run typecheck
 npm run build
 ```
 
-On every push and pull request, GitHub Actions runs the back-end tests (`pytest` against a PostgreSQL 16 service, with `tesseract-ocr` and `poppler-utils` from apt) with Python 3.11 and 3.13. It also runs the front-end checks (`npm test`, `npm run typecheck`, `npm run build`) with Node.js 22 and 24 (see [.github/workflows/ci.yml](.github/workflows/ci.yml)).
+On every push and pull request, GitHub Actions runs the back-end tests (`pytest` against a PostgreSQL 16 service, with `tesseract-ocr` and `poppler-utils` from apt) with Python 3.11 and 3.13. It also runs the front-end checks (`npm test`, `npm run typecheck`, `npm run build`) with Node.js 22 and 24 (see [.github/workflows/ci.yml](.github/workflows/ci.yml)). A 3rd job follows [Set-up](#set-up) as written, up to the API (the apt lines, `createdb`, the back-end steps), on a PostgreSQL 16 service. It adds a folder with an image, a scanned PDF and a text file, runs `scan` and `work`, then fails unless a search by words finds each file by the words in it. `scripts/readme_check.py` reads the steps from this file, such that a README step that stops working fails CI.
 
 Besides pushes and pull requests, GitHub Actions runs the CI work-flow every Monday at 09:23 UTC. A break that comes from a new release of a tool, a package, the runner image then shows within a week, with no push needed.
 

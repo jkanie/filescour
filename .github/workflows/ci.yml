@@ -71,3 +71,56 @@ jobs:
         run: npm run typecheck
       - name: Build
         run: npm run build
+
+  readme:
+    name: README set-up and text in images
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # createdb and the README's database URL reach the service over TCP.
+      PGHOST: localhost
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.13"
+      - name: A database role for this user, as a local PostgreSQL has
+        run: psql -U postgres -c "CREATE ROLE \"$USER\" SUPERUSER LOGIN"
+      - name: Set-up steps, as the README gives them
+        run: |
+          python3 scripts/readme_check.py block "Set-up" 1 > "$RUNNER_TEMP/tools.sh"
+          python3 scripts/readme_check.py block "Set-up" 2 > "$RUNNER_TEMP/db.sh"
+          python3 scripts/readme_check.py block "Set-up" 3 > "$RUNNER_TEMP/api.sh"
+          # apt asks before it installs: answer yes up front, as a person would at the prompt.
+          sed -i 's/^sudo apt install /sudo apt install -y /' "$RUNNER_TEMP/tools.sh"
+          # The last step starts the API and does not return: run it in the background.
+          grep -qx 'uvicorn filescour.api:app --port 8000' "$RUNNER_TEMP/api.sh"
+          sed -i "s|^uvicorn filescour.api:app --port 8000\$|uvicorn filescour.api:app --port 8000 > $RUNNER_TEMP/api.log 2>\&1 \&|" "$RUNNER_TEMP/api.sh"
+          cat "$RUNNER_TEMP/tools.sh" "$RUNNER_TEMP/db.sh" "$RUNNER_TEMP/api.sh"
+          bash -e "$RUNNER_TEMP/tools.sh"
+          bash -e "$RUNNER_TEMP/db.sh"
+          bash -e "$RUNNER_TEMP/api.sh"
+          for i in $(seq 1 60); do curl -sf -o /dev/null http://localhost:8000/health && break; sleep 1; done
+          curl -sf http://localhost:8000/health
+      - name: An image, a scanned PDF and a text file are found by their words
+        env:
+          FILESCOUR_DATABASE_URL: postgresql://localhost/filescour
+        run: |
+          py=backend/.venv/bin/python
+          $py scripts/readme_ocr_check.py make "$RUNNER_TEMP/docs"
+          $py -m filescour add "$RUNNER_TEMP/docs"
+          $py -m filescour scan
+          $py -m filescour work
+          python3 scripts/readme_ocr_check.py search http://localhost:8000
+
